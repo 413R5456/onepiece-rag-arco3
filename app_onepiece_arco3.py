@@ -16,20 +16,20 @@ from chat_onepiece_arco3 import (
 app = FastAPI(title="Chatbot One Piece - Hasta Arco 3")
 CHUNKS_ARCO_3 = cargar_chunks_jsonl_arco_3(CARPETA_JSONL)
 
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+_GEMINI_CLIENT = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+
 
 class PreguntaRequest(BaseModel):
     pregunta: str
 
 
 def llamar_gemini(system_prompt: str, user_prompt: str) -> str:
-    api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    modelo = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
-    if not api_key:
+    if not _GEMINI_CLIENT:
         raise RuntimeError("Falta configurar GEMINI_API_KEY en el entorno.")
-
-    cliente = genai.Client(api_key=api_key)
-    response = cliente.models.generate_content(
-        model=modelo,
+    response = _GEMINI_CLIENT.models.generate_content(
+        model=GEMINI_MODEL,
         contents=user_prompt,
         config=types.GenerateContentConfig(
             system_instruction=system_prompt,
