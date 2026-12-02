@@ -4,20 +4,17 @@ import re
 import unicodedata
 from pathlib import Path
 
-# ==========================================
-# 1. RUTA PORTÁTIL Y LÍMITE ESTRICTO (ARCO 3)
-# ==========================================
 BASE_DIR = Path(__file__).resolve().parent
 CARPETA_JSONL = Path(os.getenv("CARPETA_JSONL", str(BASE_DIR / "data_arco3")))
 ARCO_MAXIMO_PERMITIDO = 3
 
 PERSONAJES_ARCO_3 = {
-    "Monkey D. Luffy": ["luffy", "sombrero de paja", "mugiwara"],
+    "Monkey D. Luffy": ["luffy", "sombrero de paja", "mugiwara", "lufi"],
     "Alvida": ["alvida"],
-    "Roronoa Zoro": ["zoro", "roronoa"],
+    "Roronoa Zoro": ["zoro", "roronoa", "soro", "zolo"],
     "Nami": ["nami"],
-    "Buggy": ["buggy", "payaso buggy"],
-    "Usopp": ["usopp", "nariz larga", "capitan usopp", "capitán usopp"],
+    "Buggy": ["buggy", "payaso buggy", "bugi"],
+    "Usopp": ["usopp", "nariz larga", "capitan usopp", "capitán usopp", "usop"],
     "Kaya": ["kaya"],
     "Kuro": ["kuro", "klahadore"],
     "Jango": ["jango"],
@@ -114,9 +111,6 @@ def _primer_campo(data: dict, claves: list[str], defecto=""):
     return defecto
 
 
-# ==========================================
-# 2. CARGA DE ARCHIVOS .JSONL (ARCO <= 3)
-# ==========================================
 def cargar_chunks_jsonl_arco_3(carpeta: Path = CARPETA_JSONL) -> list[dict]:
     chunks = []
     if not carpeta.exists():
@@ -163,7 +157,7 @@ def cargar_chunks_jsonl_arco_3(carpeta: Path = CARPETA_JSONL) -> list[dict]:
                 pj_raw = _primer_campo(data, ["personajes_en_escena", "personajes", "characters"], [])
                 pj_texto = " ".join(pj_raw) if isinstance(pj_raw, list) else str(pj_raw)
                 personajes_validos = detectar_personajes_permitidos(
-                    f"{pj_texto} {historia_segura} {texto_seguro[:400]}"
+                    f"{pj_texto} {historia_segura} {texto_seguro[:500]}"
                 )
 
                 chunks.append({
@@ -179,18 +173,30 @@ def cargar_chunks_jsonl_arco_3(carpeta: Path = CARPETA_JSONL) -> list[dict]:
     return chunks
 
 
-# ==========================================
-# 3. BÚSQUEDA Y RESPUESTA ESTRICTA HASTA ARCO 3
-# ==========================================
-def buscar_evidencias_arco_3(pregunta: str, chunks: list[dict], top_k: int = 4) -> list[dict]:
+def buscar_evidencias_arco_3(pregunta: str, chunks: list[dict], top_k: int = 5) -> list[dict]:
+    personajes_preg = detectar_personajes_permitidos(pregunta)
     terminos = {w for w in norm(pregunta).split() if len(w) > 2}
+
     puntuados = []
     for ch in chunks:
         cuerpo = f"{ch['esencia']} {ch['historia']} {ch['texto']} {' '.join(ch['personajes'])}"
         c_norm = norm(cuerpo)
         score = sum(1 for t in terminos if re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", c_norm))
+
+        if personajes_preg:
+            coincidencias_pj = sum(1 for pj in personajes_preg if pj in ch["personajes"])
+            if coincidencias_pj > 0:
+                score += coincidencias_pj * 4
+            elif any(
+                re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", c_norm)
+                for alias, canon in ALIAS_PERMITIDOS
+                if canon in personajes_preg
+            ):
+                score += 3
+
         if score > 0:
             puntuados.append((score, ch))
+
     puntuados.sort(key=lambda x: x[0], reverse=True)
     return [ch for _, ch in puntuados[:top_k]]
 
@@ -205,7 +211,7 @@ def chatear_hasta_arco_3(pregunta: str, chunks: list[dict], llm_fn=None) -> str:
             f"{', '.join(futuros_en_pregunta)} aún no ha aparecido en la historia hasta ese punto."
         )
 
-    evidencias = buscar_evidencias_arco_3(pregunta, chunks, top_k=4)
+    evidencias = buscar_evidencias_arco_3(pregunta, chunks, top_k=5)
     if not evidencias:
         return (
             "No encontré información en los registros del Arco 1 al Arco 3 para responder eso, "
@@ -217,19 +223,19 @@ def chatear_hasta_arco_3(pregunta: str, chunks: list[dict], llm_fn=None) -> str:
         f"Personajes: {', '.join(ev['personajes']) or 'No registrados'}\n"
         f"Esencia: {ev['esencia']}\n"
         f"Historia: {ev['historia']}\n"
-        f"Extracto: {ev['texto'][:350]}"
+        f"Extracto: {ev['texto'][:450]}"
         for ev in evidencias
     )
 
     if callable(llm_fn):
         system_prompt = (
-            "Eres un chatbot de One Piece estrictamente limitado hasta el Arco 3.\n"
-            "1. Solo habla de personajes, lugares y sucesos presentes en el contexto hasta el Arco 3.\n"
-            "2. Jamás respondas con cosas que aún no han sucedido ni ocurrido después del Arco 3.\n"
-            "3. No nombres personajes de arcos posteriores ni dupliques nombres.\n"
-            "4. Si el contexto no contiene el dato exacto, dilo claramente sin inventar."
+            "Eres un asistente conversacional de One Piece estrictamente limitado hasta el Arco 3.\n"
+            "1. Responde siempre en español, de forma natural, clara y amable (nunca copies bloques crudos ni 'Banda 1 / Viñeta 2').\n"
+            "2. Usa únicamente la información del contexto proporcionado (Arcos 1 a 3) y menciona el archivo, capítulo si aparece en el texto, o la página cuando sea relevante.\n"
+            "3. Si el usuario escribe un nombre con error ortográfico (por ejemplo 'soro' por 'Zoro'), entiéndelo amablemente como ese personaje.\n"
+            "4. Jamás menciones eventos, lugares o personajes posteriores al Arco 3 ni inventes datos que no estén en el contexto."
         )
-        respuesta = llm_fn(system_prompt, f"Pregunta: {pregunta}\n\nContexto:\n{contexto}")
+        respuesta = llm_fn(system_prompt, f"Pregunta del usuario: {pregunta}\n\nContexto:\n{contexto}")
         return limpiar_menciones_futuras(respuesta)
 
     salida = ["Información registrada hasta el Arco 3:"]

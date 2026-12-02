@@ -1,6 +1,8 @@
 import os
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
+from google import genai
+from google.genai import types
 from pydantic import BaseModel
 import uvicorn
 
@@ -14,9 +16,30 @@ from chat_onepiece_arco3 import (
 app = FastAPI(title="Chatbot One Piece - Hasta Arco 3")
 CHUNKS_ARCO_3 = cargar_chunks_jsonl_arco_3(CARPETA_JSONL)
 
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+_GEMINI_CLIENT = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+
 
 class PreguntaRequest(BaseModel):
     pregunta: str
+
+
+def llamar_gemini(system_prompt: str, user_prompt: str) -> str:
+    if not _GEMINI_CLIENT:
+        raise RuntimeError("Falta configurar GEMINI_API_KEY en el entorno.")
+    response = _GEMINI_CLIENT.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=user_prompt,
+        config=types.GenerateContentConfig(
+            system_instruction=system_prompt,
+            temperature=0.35,
+        ),
+    )
+    texto = (response.text or "").strip()
+    if not texto:
+        raise RuntimeError("Gemini devolvió una respuesta vacía.")
+    return texto
 
 
 HTML_CHAT = """<!DOCTYPE html>
@@ -71,7 +94,7 @@ HTML_CHAT = """<!DOCTYPE html>
       if (!texto) return;
       agregarMensaje(texto, "user");
       input.value = "";
-      agregarMensaje("Buscando en registros hasta el Arco 3...", "bot");
+      agregarMensaje("Pensando respuesta hasta el Arco 3...", "bot");
       const cargando = chat.lastChild;
 
       try {
@@ -99,7 +122,11 @@ def inicio():
 
 @app.post("/api/chat")
 def endpoint_chat(req: PreguntaRequest):
-    respuesta = chatear_hasta_arco_3(req.pregunta, CHUNKS_ARCO_3)
+    try:
+        respuesta = chatear_hasta_arco_3(req.pregunta, CHUNKS_ARCO_3, llm_fn=llamar_gemini)
+    except Exception as exc:
+        print(f"[ERROR LLM] {exc}")
+        respuesta = chatear_hasta_arco_3(req.pregunta, CHUNKS_ARCO_3, llm_fn=None)
     return {
         "arco_maximo": ARCO_MAXIMO_PERMITIDO,
         "respuesta": respuesta,
