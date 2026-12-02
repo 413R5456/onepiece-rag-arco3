@@ -23,7 +23,7 @@ class PreguntaRequest(BaseModel):
 
 def llamar_gemini(system_prompt: str, user_prompt: str) -> str:
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
-    modelo = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    modelo = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite"
     if not api_key:
         raise RuntimeError("Falta configurar GEMINI_API_KEY en el entorno.")
 
